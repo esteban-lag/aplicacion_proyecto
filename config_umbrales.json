@@ -1,0 +1,26 @@
+{
+  "variable_objetivo": "wind_speed_kmh_target_15",
+  "unidades": "km/h",
+  "logica": "menor_es_peor",
+  "umbrales": {
+    "umbral_advertencia": 23.7,
+    "umbral_alerta": 20.4
+  },
+  "estados": {
+    "estable": "viento previsto >= 23.7 km/h",
+    "advertencia": "20.4 km/h <= viento previsto < 23.7 km/h",
+    "alerta": "viento previsto < 20.4 km/h"
+  },
+  "referencias_calculadas_solo_con_train": {
+    "percentil_15_train": 20.4,
+    "mediana_train": 23.7,
+    "minimo_train": 13.6,
+    "viento_maximo_train": 56.6,
+    "pct_15_de_capacidad": 8.49,
+    "pct_40_de_capacidad": 22.64,
+    "media_train": 23.861,
+    "filas_usadas": 422540
+  },
+  "pendiente_confirmar_con_profesor": true,
+  "nota": "Umbrales PROVISIONALES. El enunciado los define en potencia (percentil 15, 15 % y 40 % de la capacidad, alerta < 500 kW). Como el target es viento (km/h), aqui se usa el percentil 15 del train como umbral de alerta y la mediana del train como umbral de advertencia. El 15 % y el 40 % del viento maximo se guardan solo como referencia: el 15 % queda por debajo del viento minimo del train, asi que la alerta no saltaria nunca. Confirmar con el profesor y, si procede, editar a mano 'umbral_advertencia' y 'umbral_alerta'."
+}

@@ -1,0 +1,29 @@
+# Datos de entrada (el profesor los proporciona; ~478 MB, superan el limite de GitHub)
+aruba_readings_20260924.json
+aruba_readings_20260924.rar
+*.rar
+
+# Salidas generadas por el pipeline (se regeneran ejecutando los scripts)
+datos_salida/
+datos_modelado/
+datos_analisis/
+resultados_parte3/
+
+# Modelo serializado (se regenera con la Parte 3)
+*.pkl
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.ipynb_checkpoints/
+
+# Entornos virtuales
+.venv/
+venv/
+env/
+
+# Sistema / editores
+.DS_Store
+.idea/
+.vscode/

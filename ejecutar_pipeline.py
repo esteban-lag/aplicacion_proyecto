@@ -49,14 +49,23 @@ PASOS = {
             "datos_analisis/variables_modelo.json",
         ],
     },
+    # Parte 4: umbrales de alerta calculados solo con train (config_umbrales.json).
+    "umbrales": {
+        "script": "calcular_umbrales.py",
+        "comando": [
+            "--train", "datos_modelado/aruba_train_modelado.csv",
+            "--salida", "config_umbrales.json",
+        ],
+        "entradas": ["datos_modelado/aruba_train_modelado.csv"],
+    },
 }
 
-ORDEN = ["etl", "parte1", "parte2", "parte3"]
+ORDEN = ["etl", "parte1", "parte2", "parte3", "umbrales"]
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Ejecuta por orden las cuatro partes del pipeline Meteoguess."
+        description="Ejecuta por orden el ETL, las partes 1 a 3 y el calculo de umbrales (Parte 4)."
     )
     parser.add_argument(
         "--desde",
@@ -96,6 +105,7 @@ def main() -> int:
 
     print("\nPipeline finalizado correctamente.", flush=True)
     print("Resultados de Carmen: resultados_parte3/", flush=True)
+    print("Umbrales de alerta: config_umbrales.json (prueba con: python predict.py --demo)", flush=True)
     return 0
 
 
