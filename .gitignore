@@ -1,6 +1,5 @@
-# Datos de entrada (el profesor los proporciona; ~478 MB, superan el limite de GitHub)
-aruba_readings_20260924.json
-aruba_readings_20260924.rar
+# Lecturas del profesor (~478 MB): se dejan en datos/ pero no se suben
+aruba_readings_*.json
 *.rar
 
 # Salidas generadas por el pipeline (se regeneran ejecutando los scripts)

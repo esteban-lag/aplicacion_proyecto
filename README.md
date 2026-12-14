@@ -1,139 +1,123 @@
-# Proyecto Aruba – Gemelo Digital
+# Proyecto Aruba (Meteoguess)
 
-Proyecto de la asignatura **Proyecto de Computación I** (Universidad Europea de Madrid, curso 2026-2027).
+Proyecto de Computación I, Universidad Europea de Madrid, curso 2026-2027.
 
-El objetivo es desarrollar un Gemelo Digital de la red eléctrica de Aruba: un modelo de Machine Learning que, a partir de datos meteorológicos, prediga la velocidad del viento con 15 minutos de antelación y genere alertas visuales mediante una aplicación en Streamlit.
+Modelo de machine learning que predice la velocidad del viento con 15 minutos de antelación en cinco estaciones meteorológicas de Aruba y clasifica cada predicción en un estado de alerta. Los datos disponibles son solo meteorológicos: no hay series de generación ni de consumo eléctrico.
 
-Este repositorio contiene el **proceso ETL**, el **modelado** (dataset de modelado, análisis de variables y entrenamiento) y la **inferencia con sistema de alertas**. La interfaz Streamlit se desarrolla en la fase siguiente.
+La interfaz en Streamlit se desarrolla en la fase siguiente.
 
-## Flujo del proyecto
+## Flujo
 
 ```
-aruba_readings_20260924.json
-        │  dataset.py  (ETL: limpieza + Open-Meteo)
+datos/aruba_readings_20260924.json + datos/aruba_stations.json
+        │  src/dataset.py
         ▼
-datos_salida/aruba_mix_renovable.csv
-        │  modelado_Parte1.py  (lags, targets, división 80/20, baselines)
+datos_salida/aruba_meteo_enriquecido.csv
+        │  src/modelado_Parte1.py
         ▼
-datos_modelado/  (train, test, dataset de modelado)
-        │  modelado_Parte2.py  (calidad, EDA, correlación, VIF → selección de variables)
+datos_modelado/
+        │  src/modelado_Parte2.py
         ▼
 datos_analisis/variables_modelo.json
-        │  modelado_Parte3.py  (entrena y exporta el modelo)
+        │  src/modelado_Parte3.py
         ▼
 resultados_parte3/modelo_aruba_energia.pkl
-        │  predict.py + config_umbrales.json  (predicción + alertas)
+        │  src/modelado_Parte2.py --graficos-resultados
+        │  src/calcular_umbrales.py + src/predict.py
         ▼
-valor previsto a t+15  ·  estado: estable / advertencia / alerta
+viento previsto a t+15 y estado (estable / advertencia / alerta)
 ```
 
-## Qué hace cada script
+## Scripts
 
-| Script | Responsable | Función |
+| Script | Responsable | Qué hace |
 |---|---|---|
-| `dataset.py` | Equipo (ETL) | Limpia las cinco estaciones y las enriquece con radiación solar y viento a 100 m de Open-Meteo. |
-| `modelado_Parte1.py` | Guillermo Briones | Dataset de modelado: rejilla de 5 min, lags y targets (5/10/15/20 min), división cronológica 80/20 y baselines (Dummy y persistencia). |
-| `modelado_Parte2.py` | Esteban Laguinge | Comprobaciones de calidad, EDA del target, correlación y VIF (solo con train). Exporta la selección de variables. |
-| `modelado_Parte3.py` | Carmen Bolaños | Compara Ridge, Random Forest y Gradient Boosting con validación temporal, ajusta hiperparámetros y exporta `modelo_aruba_energia.pkl`. |
-| `calcular_umbrales.py` | Jimena Suárez-Valdés | Calcula los umbrales de alerta **solo con train** y genera `config_umbrales.json`. |
-| `predict.py` | Jimena Suárez-Valdés | Carga el modelo, predice el viento a t+15, lo compara con los umbrales y devuelve el valor y el estado. |
-| `ejecutar_pipeline.py` | Equipo | Ejecuta ETL → Parte 1 → Parte 2 → Parte 3 → umbrales (Parte 4) en orden. |
+| `dataset.py` | Esteban Laguinge | ETL: limpia las 12 estaciones, comprueba el criterio de selección de las cinco y añade radiación solar y viento a 100 m de Open-Meteo, consultados en las coordenadas de cada estación. |
+| `modelado_Parte1.py` | Guillermo Briones | Rejilla de 5 min, lags y targets (5/10/15/20 min), división cronológica 80/20 y baselines. |
+| `modelado_Parte2.py` | Esteban Laguinge | Comprobaciones de calidad, EDA, correlación, VIF y experimentos con validación cruzada; decide las variables del modelo. Después de la Parte 3, genera los gráficos de resultados. |
+| `modelado_Parte3.py` | Carmen Bolaños | Compara Ridge, Random Forest y Gradient Boosting, ajusta hiperparámetros y exporta el modelo. |
+| `calcular_umbrales.py` | Jimena Suárez-Valdés | Umbrales de alerta calculados con train (`config/config_umbrales.json`). |
+| `predict.py` | Jimena Suárez-Valdés | Predicción y estado de alerta. |
+| `ejecutar_pipeline.py` (raíz) | Equipo | Ejecuta todo en orden. |
 
-## Requisitos
+Todos los scripts están en `src/` y se ejecutan desde la raíz del repositorio.
 
-- Python 3.10 o superior
-- Conexión a internet (solo para el ETL, que consulta Open-Meteo)
+## Ejecución
+
+Requiere Python 3.10 o superior.
 
 ```bash
 pip install -r requirements.txt
 ```
 
-`requirements.txt`:
-
-```
-pandas>=2.2
-numpy
-requests
-scikit-learn
-joblib
-statsmodels
-scipy
-matplotlib
-```
-
-## Cómo ejecutarlo
-
-1. Descarga los datos proporcionados por el profesor y extrae `aruba_readings_20260924.rar`.
-2. Coloca `aruba_readings_20260924.json` en la raíz del repositorio, junto a `dataset.py`. El nombre debe ser exactamente ese.
-3. Ejecuta todo el pipeline de modelado desde la raíz:
+1. Extrae `aruba_readings_20260924.rar` (lo proporciona el profesor) y deja `aruba_readings_20260924.json` en la carpeta `datos/`. No se sube a GitHub por su tamaño (~478 MB).
+2. Ejecuta:
 
 ```bash
 python ejecutar_pipeline.py
+python src/predict.py --demo
 ```
 
-También puedes reanudar desde una etapa concreta si ya tienes los CSV intermedios, por ejemplo:
+La primera ejecución necesita conexión para descargar Open-Meteo; la respuesta queda guardada en `datos_salida/cache_open_meteo/` y las siguientes ejecuciones la reutilizan.
+
+Si una etapa falla, el pipeline se detiene. Se puede continuar desde una etapa concreta:
 
 ```bash
 python ejecutar_pipeline.py --desde parte3
 ```
 
-> El fichero de lecturas (~478 MB) no está en el repositorio porque supera el límite de tamaño de GitHub. Los datasets y el modelo tampoco se suben: se regeneran ejecutando los scripts.
-
-## Predicción y alertas (Parte 4)
-
-Una vez entrenado el modelo:
-
-1. Los umbrales se calculan solo con el train. `ejecutar_pipeline.py` ya lo hace en su último paso; si quieres recalcularlos por separado:
+Otras opciones:
 
 ```bash
-python calcular_umbrales.py
-# o, desde el pipeline:
-python ejecutar_pipeline.py --desde umbrales
+python src/dataset.py --refrescar-open-meteo     # vuelve a descargar Open-Meteo
+python src/dataset.py --sin-open-meteo           # dataset solo con las estaciones
+python src/predict.py --entrada lecturas.csv --salida predicciones.csv
 ```
 
-2. Haz predicciones y obtén el estado de cada fila:
-
-```bash
-# Con tus propias lecturas (CSV con las columnas de entrada del modelo):
-python predict.py --entrada mis_lecturas.csv --salida predicciones_alertas.csv
-
-# Demostración rápida con unas filas del test:
-python predict.py --demo
-```
-
-`predict.py` devuelve, por cada fila, el viento previsto a t+15 (km/h) y el estado: **estable**, **advertencia** o **alerta**. La lógica es «a menos viento previsto, mayor riesgo», igual que la alerta por baja generación del enunciado.
-
-> **Umbrales provisionales.** El enunciado define los umbrales en potencia (percentil 15, 15 % y 40 % de la capacidad, alerta por debajo de 500 kW). Como el dataset no tiene generación y el target es la velocidad del viento, los umbrales de `config_umbrales.json` son una aproximación en km/h calculada solo con train: **alerta por debajo del percentil 15** y **advertencia por debajo de la mediana**. El 15 % y el 40 % del viento máximo se guardan como referencia, pero no se usan, porque el 15 % queda por debajo del viento mínimo del train y la alerta no saltaría nunca. Están **pendientes de confirmar con el profesor**.
-
-## Estructura del repositorio
+## Estructura
 
 ```
 ├── README.md
 ├── requirements.txt
-├── .gitignore
-├── aruba_stations.json
-├── dataset.py
 ├── ejecutar_pipeline.py
-├── modelado_Parte1.py
-├── modelado_Parte2.py
-├── modelado_Parte3.py
-├── calcular_umbrales.py
-├── config_umbrales.json
-└── predict.py
+├── src/
+│   ├── dataset.py
+│   ├── modelado_Parte1.py
+│   ├── modelado_Parte2.py
+│   ├── modelado_Parte3.py
+│   ├── calcular_umbrales.py
+│   └── predict.py
+├── datos/
+│   └── aruba_stations.json
+├── config/
+│   └── config_umbrales.json
+└── docs/
+    ├── Memoria_Meteoguess.docx
+    └── Diagrama_de_Gantt_Proyecto_Aruba.xlsx
 ```
 
-## Limitaciones conocidas
+## Resultados generados
 
-- Los datos de Open-Meteo proceden de una única coordenada de referencia (12.5211, -69.9683), así que son los mismos para las cinco estaciones.
-- Las variables de Open-Meteo son horarias, mientras que las lecturas de las estaciones son cada 5 minutos. Además, al ser históricas y no una previsión, se tratan como exploratorias (posible fuga) y no entran en el modelo base.
-- El dataset no incluye datos de generación ni de consumo eléctrico. Por eso la variable objetivo del modelo es la velocidad del viento (`wind_speed_kmh`), y los umbrales de alerta están pendientes de confirmar con el profesor.
-- La persistencia (predecir que el viento a t+15 será igual al actual) es un baseline exigente: el modelo debe compararse siempre con ella, no presentarse como superior solo por tener un R² alto.
+Se crean en la raíz al ejecutar el pipeline y no se suben al repositorio.
+
+| Carpeta | Contenido principal |
+|---|---|
+| `datos_salida/` | Dataset, `informe_calidad.txt`, `auditoria_estaciones.csv`, `metadatos.json` |
+| `datos_modelado/` | Train, test y baselines |
+| `datos_analisis/` | `informe_parte2.md`, `variables_modelo.json`, gráficos |
+| `resultados_parte3/` | Modelo, métricas en CV y en test, predicciones del test |
+
+## Umbrales de alerta
+
+El enunciado define los umbrales sobre potencia (percentil 15, 15 % y 40 % de la capacidad y alerta por debajo de 500 kW). Como el target es la velocidad del viento, de momento se usa: alerta por debajo del percentil 15 de train y advertencia por debajo de la mediana. Está pendiente de confirmar con el profesor.
+
+## Limitaciones
+
+- No hay datos de generación ni de consumo, por lo que el target es la velocidad del viento.
+- Open-Meteo es un reanálisis con resolución de kilómetros: varias estaciones pueden compartir celda de malla. El ETL indica cuántas celdas distintas hay en `metadatos.json`.
+- Los datos de Open-Meteo son horarios (la radiación es la media de la hora anterior y el viento a 100 m un valor instantáneo). Cada lectura recibe el último dato horario de su estación, sin interpolar. Como en uso real no estarían disponibles, no entran en el modelo base; la Parte 2 mide su efecto por separado.
+- El modelo se compara siempre con la persistencia (viento en t+15 igual al actual).
 
 ## Equipo
 
-- Jimena Suárez-Valdés
-- Guillermo Briones
-- Esteban Laguinge
-- Carmen Bolaños
-
-Dirigido por **Miquel Colobran Huguet**.
+Jimena Suárez-Valdés, Guillermo Briones, Esteban Laguinge y Carmen Bolaños. Director: Miquel Colobran Huguet.
