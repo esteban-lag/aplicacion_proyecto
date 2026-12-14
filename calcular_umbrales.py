@@ -1,34 +1,21 @@
 """
-Parte 4 - Calculo de los umbrales de alerta (Jimena Suarez-Valdes)
-Proyecto Aruba - Gemelo Digital
+Parte 4 - Umbrales de alerta
+Proyecto Aruba (Meteoguess)
+Autora: Jimena Suarez-Valdes
 
-Calcula los umbrales que separan los tres estados operativos (estable /
-advertencia / alerta) a partir EXCLUSIVAMENTE del conjunto de entrenamiento,
-tal y como exige el enunciado (RF-18, apartado 7.16), y los escribe en
-config_umbrales.json.
+Calcula con train los umbrales de los estados estable / advertencia / alerta y los
+guarda en config/config_umbrales.json.
 
-Importante (pendiente de confirmar con el profesor):
-    El enunciado define los umbrales sobre la POTENCIA generada:
-      - percentil 15 de la serie,
-      - 15 % y 40 % de la capacidad,
-      - alerta por debajo de 500 kW.
-    Pero el dataset no tiene generacion ni consumo, asi que la variable objetivo
-    del modelo es la velocidad del viento (wind_speed_kmh). Este script traslada
-    esa logica al viento calculando, solo con train:
-      - umbral de alerta      = percentil 15 del target (el que pide el enunciado),
-      - umbral de advertencia = mediana del target.
-    El 15 % y el 40 % del viento maximo ("capacidad" aproximada) se siguen
-    guardando como referencia, pero no se usan: el maximo es un pico extremo y,
-    con los datos reales, el 15 % (8,49 km/h) queda por debajo del viento minimo
-    del train (13,6 km/h), asi que la alerta no saltaria nunca. Mientras no se
-    confirme con el profesor, config_umbrales.json queda marcado con
-    "pendiente_confirmar_con_profesor": true.
+El enunciado los define sobre potencia (percentil 15, 15 % y 40 % de la capacidad y
+alerta bajo 500 kW). Como el target es el viento, de forma provisional:
+  - alerta: por debajo del percentil 15 del target
+  - advertencia: por debajo de la mediana
+El 15 % y el 40 % del viento maximo se guardan solo como referencia: con los datos
+reales el 15 % (8,49 km/h) queda por debajo del minimo de train (13,6 km/h).
+Pendiente de confirmar con el profesor.
 
-Ejecucion desde la raiz del repositorio (despues de la Parte 1):
-
-    python calcular_umbrales.py \
-        --train datos_modelado/aruba_train_modelado.csv \
-        --salida config_umbrales.json
+Uso (desde la raiz del repositorio):
+    python src/calcular_umbrales.py
 """
 
 from __future__ import annotations
@@ -39,15 +26,13 @@ from pathlib import Path
 
 import pandas as pd
 
-# Se reutiliza el nombre del target de la Parte 1 para no repetir constantes.
 from modelado_Parte1 import TARGET_PRINCIPAL
 
-# Percentil que pide el enunciado (calculado solo con train).
+# percentil del enunciado
 PERCENTIL = 15
 
 
 def calcular_referencias(train: pd.DataFrame) -> dict:
-    """Calcula las referencias de viento (km/h) a partir del train."""
     objetivo = pd.to_numeric(train[TARGET_PRINCIPAL], errors="coerce").dropna()
     if objetivo.empty:
         raise ValueError(
@@ -68,18 +53,7 @@ def calcular_referencias(train: pd.DataFrame) -> dict:
 
 
 def construir_config(referencias: dict) -> dict:
-    """
-    Construye la configuracion de umbrales.
-
-    Interpretacion PROVISIONAL (a confirmar con el profesor):
-      - umbral_alerta      = percentil 15 del train (el 15 % de casos con menos viento)
-      - umbral_advertencia = mediana del train
-    Con esto, en train, ~15 % de las filas quedan en alerta, ~35 % en advertencia
-    y ~50 % en estable.
-    Logica: a menor viento previsto, menor generacion y mayor riesgo, igual que
-    "por debajo de 500 kW" en el enunciado. Por eso los estados se comparan
-    SIEMPRE con "menor que".
-    """
+    """Alerta: percentil 15 de train. Advertencia: mediana de train."""
     umbral_alerta = referencias["percentil_15_train"]
     umbral_advertencia = referencias["mediana_train"]
 
@@ -121,7 +95,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--salida",
-        default="config_umbrales.json",
+        default="config/config_umbrales.json",
         help="Fichero de configuracion de umbrales que se genera",
     )
     args = parser.parse_args()

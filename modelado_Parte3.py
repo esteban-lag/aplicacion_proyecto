@@ -1,34 +1,13 @@
-"""\
+"""
 Parte 3 - Entrenamiento y exportacion del modelo
-Proyecto Aruba - Gemelo Digital
-Responsable: Carmen Bolaños
+Proyecto Aruba (Meteoguess)
+Autora: Carmen Bolaños
 
-Entrena un pipeline completo para predecir wind_speed_kmh_target_15.
-Usa exclusivamente las variables seleccionadas por la Parte 2 y reutiliza
-la validacion temporal creada por modelado_Parte1.py.
+Uso (desde la raiz del repositorio):
+    python src/modelado_Parte3.py --datos-modelado datos_modelado \
+        --variables-modelo datos_analisis/variables_modelo.json --output-dir resultados_parte3
 
-Ejecucion desde la raiz del repositorio:
-
-    python modelado_Parte3.py \
-        --datos-modelado datos_modelado \
-        --variables-modelo datos_analisis/variables_modelo.json \
-        --output-dir resultados_parte3
-
-Salidas principales:
-    modelo_aruba_energia.pkl
-    resultados_cv_folds.csv
-    resultados_cv_resumen.csv
-    predicciones_test.csv
-    metricas_test.csv
-    gridsearch_cv.csv
-    metadatos_modelo.json
-
-Nota metodologica:
-    - El 20 % de test se reserva y se evalua una sola vez, al final.
-    - La eleccion del algoritmo y el ajuste de hiperparametros se hacen solo
-      mediante validacion cruzada temporal dentro de train.
-    - La persistencia predice que el viento a t+15 sera igual al viento actual.
-      Es un baseline exigente que debe compararse con el modelo, no ignorarse.
+El test se evalua una sola vez al final; el modelo se elige con la CV de la Parte 1.
 """
 
 from __future__ import annotations
@@ -36,7 +15,6 @@ from __future__ import annotations
 import argparse
 import json
 import platform
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -66,7 +44,6 @@ NOMBRE_MODELO = "modelo_aruba_energia.pkl"
 
 
 def cargar_csv_temporal(ruta: Path) -> pd.DataFrame:
-    """Carga un CSV conservando station_id como categoria y timestamp en UTC."""
     if not ruta.exists():
         raise FileNotFoundError(f"No se encuentra el fichero requerido: {ruta}")
 
@@ -77,8 +54,6 @@ def cargar_csv_temporal(ruta: Path) -> pd.DataFrame:
             raise ValueError(f"Hay timestamps no validos en {ruta}.")
 
     if "station_id" in df.columns:
-        # OneHotEncoder trabaja con object/strings y SimpleImputer puede tratar
-        # los valores ausentes de forma uniforme.
         df["station_id"] = df["station_id"].astype(object)
         df.loc[pd.isna(df["station_id"]), "station_id"] = np.nan
 
@@ -86,7 +61,6 @@ def cargar_csv_temporal(ruta: Path) -> pd.DataFrame:
 
 
 def cargar_variables(ruta: Path) -> tuple[list[str], list[str], dict[str, Any]]:
-    """Lee la seleccion de variables que Esteban exporta en variables_modelo.json."""
     if not ruta.exists():
         raise FileNotFoundError(
             f"No se encuentra {ruta}. Primero debe ejecutarse la Parte 2 de Esteban "
@@ -135,7 +109,6 @@ def validar_y_preparar_datos(
     numericas: list[str],
     categoricas: list[str],
 ) -> tuple[pd.DataFrame, pd.Series, pd.DataFrame, pd.Series]:
-    """Valida columnas, tipos, target y orden temporal sin mezclar train/test."""
     columnas_x = numericas + categoricas
     obligatorias = set(columnas_x + [TARGET_PRINCIPAL, COLUMNA_PERSISTENCIA, "timestamp"])
 
@@ -153,8 +126,7 @@ def validar_y_preparar_datos(
                 "el baseline de persistencia."
             )
 
-    # Garantiza que los indices usados por TimeSeriesSplit siguen el orden temporal
-    # de la Parte 1: timestamp y, dentro de cada instante, station_id.
+    # mismo orden que en la Parte 1 (timestamp, station_id)
     train = train.sort_values(["timestamp", "station_id"], kind="stable").reset_index(drop=True)
     test = test.sort_values(["timestamp", "station_id"], kind="stable").reset_index(drop=True)
 
@@ -175,8 +147,7 @@ def validar_y_preparar_datos(
     if train[COLUMNA_PERSISTENCIA].isna().any() or test[COLUMNA_PERSISTENCIA].isna().any():
         raise ValueError("La variable necesaria para persistencia contiene valores no numericos.")
 
-    # Evita fugas directas: la columna objetivo ni otros horizontes futuros pueden
-    # aparecer entre las variables de entrada elegidas por la Parte 2.
+    # ningun target puede estar entre las entradas
     columnas_futuras = [c for c in columnas_x if c == TARGET_PRINCIPAL or c.startswith("wind_speed_kmh_target_")]
     if columnas_futuras:
         raise ValueError(f"Hay targets futuros dentro de X (fuga de informacion): {columnas_futuras}")
@@ -194,7 +165,6 @@ def crear_pipeline(
     categoricas: list[str],
     estimador,
 ) -> Pipeline:
-    """Pipeline: imputacion + escalado numerico, one-hot de estacion y modelo."""
     transformadores = []
 
     if numericas:
@@ -230,7 +200,6 @@ def crear_pipeline(
 
 
 def metricas_regresion(y_real, y_predicho) -> dict[str, float]:
-    """MAE, RMSE y R2 expresados en las unidades del target (km/h)."""
     return {
         "MAE": float(mean_absolute_error(y_real, y_predicho)),
         "RMSE": float(root_mean_squared_error(y_real, y_predicho)),
@@ -239,7 +208,6 @@ def metricas_regresion(y_real, y_predicho) -> dict[str, float]:
 
 
 def modelos_iniciales() -> dict[str, Any]:
-    """Configuraciones base comparables; el ajuste posterior usa GridSearchCV."""
     return {
         "Ridge": Ridge(alpha=1.0),
         "RandomForest": RandomForestRegressor(
@@ -266,12 +234,9 @@ def evaluar_validacion_cruzada(
     categoricas: list[str],
     cv,
 ) -> pd.DataFrame:
-    """Evalua modelos y baselines fold a fold con exactamente las particiones de Parte 1."""
     filas: list[dict[str, Any]] = []
     modelos = modelos_iniciales()
 
-    # Se materializan los indices para asegurar que modelos y baselines usan
-    # exactamente los mismos folds y que GridSearchCV reutiliza estos cortes.
     splits = list(cv.split(X_train, y_train))
     if not splits:
         raise RuntimeError("TimeSeriesSplit no ha generado ningun fold.")
@@ -283,7 +248,6 @@ def evaluar_validacion_cruzada(
         X_validacion = X_train.iloc[idx_validacion]
         validacion_original = train.iloc[idx_validacion]
 
-        # Baseline persistencia: viento observado en t como estimacion del viento en t+15.
         pred_persistencia = validacion_original[COLUMNA_PERSISTENCIA].to_numpy(dtype=float)
         fila = {
             "fold": num_fold,
@@ -297,7 +261,6 @@ def evaluar_validacion_cruzada(
         fila.update(metricas_regresion(y_validacion, pred_persistencia))
         filas.append(fila)
 
-        # Baseline Dummy: media del target calculada exclusivamente en el train del fold.
         media_fold = float(y_fold_train.mean())
         pred_dummy = np.full(len(y_validacion), media_fold, dtype=float)
         fila = {
@@ -335,7 +298,6 @@ def evaluar_validacion_cruzada(
 
 
 def resumir_validacion_cruzada(resultados: pd.DataFrame) -> pd.DataFrame:
-    """Media y desviacion tipica de MAE, RMSE y R2 para cada algoritmo."""
     resumen = (
         resultados.groupby("modelo")[["MAE", "RMSE", "R2"]]
         .agg(["mean", "std"])
@@ -349,7 +311,6 @@ def resumir_validacion_cruzada(resultados: pd.DataFrame) -> pd.DataFrame:
 
 
 def rejilla_hiperparametros(nombre: str) -> dict[str, list[Any]]:
-    """Rejilla corta para ajustar solo el algoritmo seleccionado mediante CV."""
     rejillas = {
         "Ridge": {
             "regresor__alpha": [0.1, 1.0, 10.0, 100.0],
@@ -376,7 +337,6 @@ def calcular_metricas_test(
     train: pd.DataFrame,
     test: pd.DataFrame,
 ) -> pd.DataFrame:
-    """Compara modelo final y baselines en el test reservado (una unica evaluacion)."""
     pred_persistencia = test[COLUMNA_PERSISTENCIA].to_numpy(dtype=float)
     pred_dummy = np.full(len(y_test), float(train[TARGET_PRINCIPAL].mean()), dtype=float)
 
@@ -397,7 +357,6 @@ def guardar_predicciones(
     y_test: pd.Series,
     pred_modelo: np.ndarray,
 ) -> pd.DataFrame:
-    """Crea la tabla de prediccion individual solicitada para Esteban."""
     salida = pd.DataFrame(
         {
             "timestamp": test["timestamp"].astype(str).to_numpy(),
@@ -445,8 +404,6 @@ def main() -> int:
     print(f"Variables numericas: {len(numericas)} | Categoricas: {categoricas}")
     print(f"Target: {TARGET_PRINCIPAL}")
 
-    # Reutilizacion exacta de la funcion de Guillermo (5 folds y gap coherente
-    # con sus cinco estaciones y los targets hasta t+20).
     cv, gap_filas, test_size = crear_time_series_split(train)
     splits_cv = list(cv.split(X_train, y_train))
     if len(splits_cv) != 5:
@@ -464,8 +421,7 @@ def main() -> int:
     resumen_cv.to_csv(out / "resultados_cv_resumen.csv", index=False)
     print(resumen_cv.round(4).to_string(index=False))
 
-    # Seleccion del algoritmo unicamente por CV: primero MAE medio y, en empate,
-    # RMSE medio. El test no interviene en esta decision.
+    # se elige por MAE medio en CV (RMSE si hay empate)
     modelos_ml = resumen_cv[resumen_cv["modelo"].isin(modelos_iniciales().keys())].copy()
     if modelos_ml.empty:
         raise RuntimeError("No hay resultados CV de los modelos de machine learning.")
@@ -484,7 +440,6 @@ def main() -> int:
         f"{'SI' if supera_persistencia_cv else 'NO'}"
     )
 
-    # Ajuste de hiperparametros del mejor algoritmo usando solo los folds de train.
     print("\n--- 2. GridSearchCV del mejor algoritmo ---")
     estimador_base = clone(modelos_iniciales()[mejor_nombre])
     pipeline_base = crear_pipeline(numericas, categoricas, estimador_base)
@@ -511,8 +466,7 @@ def main() -> int:
     print(f"Mejores parametros: {grid.best_params_}")
     print(f"MAE medio CV del ajuste: {-grid.best_score_:.4f} km/h")
 
-    # La evaluacion del test reservado se realiza aqui una sola vez, despues
-    # de terminar la seleccion y el ajuste por validacion cruzada.
+    # unica evaluacion sobre el test
     print("\n--- 3. Evaluacion final en el test reservado (una vez) ---")
     pred_test_antes = mejor_pipeline.predict(X_test)
     metricas_test = calcular_metricas_test(y_test, pred_test_antes, train, test)
@@ -521,11 +475,10 @@ def main() -> int:
     predicciones.to_csv(out / "predicciones_test.csv", index=False)
     print(metricas_test.round(4).to_string(index=False))
 
-    # Exportar el pipeline COMPLETO (preprocesamiento + modelo) con el nombre exigido.
+    # se guarda el pipeline completo (preprocesado + modelo)
     ruta_modelo = out / NOMBRE_MODELO
     joblib.dump(mejor_pipeline, ruta_modelo)
 
-    # Comprobacion obligatoria de equivalencia antes/despues de serializar.
     pipeline_cargado = joblib.load(ruta_modelo)
     pred_test_despues = pipeline_cargado.predict(X_test)
     equivalente = bool(np.allclose(pred_test_antes, pred_test_despues, rtol=1e-12, atol=1e-12))
@@ -536,7 +489,6 @@ def main() -> int:
         )
     print(f"\nSerializacion joblib comprobada: {equivalente} (diferencia maxima: {diferencia_maxima:.3e})")
 
-    # Resultado interpretable: no se considera suficiente un R2 alto por si solo.
     test_modelo = metricas_test.loc[metricas_test["modelo"] == "Modelo final"].iloc[0]
     test_persistencia = metricas_test.loc[metricas_test["modelo"] == "Persistencia"].iloc[0]
     supera_persistencia_test = bool(

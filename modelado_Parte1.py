@@ -20,8 +20,8 @@ MAX_HORIZONTE_MIN = 20
 TARGET_PRINCIPAL = 'wind_speed_kmh_target_15'
 COLUMNA_PERSISTENCIA = 'wind_speed_kmh'
 N_SPLITS = 5
-COBERTURA_MIN_PCT = 95.0  # criterio de aceptación propuesto en esta revisión
-RADIO_MAX_KM = 4.5  # comprobación espacial de la selección previa, no óptimo global
+COBERTURA_MIN_PCT = 95.0
+RADIO_MAX_KM = 4.5
 ESTACIONES = ['San Nicolaas', 'Savaneta', 'Arikok National Park',
               'Queen Beatrix Airport', 'Alto Vista']
 VARIABLES = ['temperature_c', 'humidity_pct', 'wind_speed_kmh',
@@ -70,7 +70,7 @@ def auditoria_espacial(estaciones):
 
 
 def registros_json(fichero):
-    # Lectura incremental de un array JSON, sin cargar los 478 MiB a la vez.
+    # se lee por partes para no cargar el JSON entero en memoria
     dec = json.JSONDecoder()
     buffer = ''
     inicio = False
@@ -183,7 +183,6 @@ def cargar_dataset(ruta, estaciones):
     seleccion = estaciones[estaciones.station_name.isin(ESTACIONES)]
     if set(df.station_id.unique()) != set(seleccion.station_id):
         raise ValueError('El CSV no contiene exactamente las cinco estaciones acordadas.')
-    # El catálogo es la fuente de verdad de los metadatos; no duplicarlos al unir.
     for c in seleccion.columns.difference(['station_id']):
         if c in df:
             referencia = df.station_id.map(seleccion.set_index('station_id')[c])
@@ -199,7 +198,6 @@ def cargar_dataset(ruta, estaciones):
     for c in VARIABLES + API:
         if c in df:
             df[c] = pd.to_numeric(df[c], errors='coerce').replace([np.inf, -np.inf], np.nan)
-    # No se inventan valores de la variable objetivo.
     df.loc[df.wind_speed_kmh < 0, 'wind_speed_kmh'] = np.nan
     df.loc[~df.wind_direction_deg.between(0, 360), 'wind_direction_deg'] = np.nan
     if 'wind_direction_100m_deg' in df:
@@ -288,8 +286,7 @@ def preparar_dataset_modelado(df):
     regular, lags, targets = crear_lags_y_targets(anadir_variables_ciclicas(regular))
     obligatorias = ['wind_speed_kmh'] + lags + targets
     modelado = regular.dropna(subset=obligatorias).copy()
-    # Comprobación exhaustiva: cada lag/target debe coincidir con la lectura
-    # de la misma estación en la fecha exacta, no con la fila vecina.
+    # cada lag/target debe coincidir con la lectura de la misma estación en la fecha exacta
     referencia = df.set_index(['station_id','timestamp']).wind_speed_kmh
     for m in HORIZONTES_MIN:
         for signo, col in [(-1, f'wind_speed_kmh_lag_{m}'), (1, f'wind_speed_kmh_target_{m}')]:
@@ -354,7 +351,6 @@ class CVTemporal:
             fin_val = self.unicas.iloc[iv[-1]]
             fin_train = self.unicas.iloc[it[-1]]
             idx_val = np.flatnonzero(self.fechas.between(inicio_val, fin_val))
-            # Exigir también al menos 20 filas de margen, aunque falten estaciones.
             limite = idx_val[0] - self.gap
             if limite <= 0:
                 raise ValueError('Train insuficiente para el gap de CV.')
@@ -419,8 +415,8 @@ def huella(ruta):
 
 def main():
     p = argparse.ArgumentParser(description='Dataset de modelado y baselines de Meteoguess')
-    p.add_argument('--input', default='datos_salida/aruba_mix_renovable.csv')
-    p.add_argument('--stations', default='aruba_stations.json')
+    p.add_argument('--input', default='datos_salida/aruba_meteo_enriquecido.csv')
+    p.add_argument('--stations', default='datos/aruba_stations.json')
     p.add_argument('--audit-readings', help='JSON o ZIP original para auditar las doce estaciones')
     p.add_argument('--output-dir', default='datos_modelado')
     args = p.parse_args()
@@ -457,8 +453,7 @@ def main():
                          ('baselines_cv_folds',folds),('baselines_cv_resumen',resumen_cv),
                          ('baselines_test',test_baselines)]:
         tabla.to_csv(salida/f'{nombre}.csv',index=False)
-    # Lista positiva de características: nunca incluir targets ni metadatos de API
-    # por accidente. Open-Meteo se conserva para el experimento separado de Esteban.
+    # Open-Meteo queda fuera del modelo base (se prueba en la Parte 2)
     candidatas = ['station_id'] + [c for c in VARIABLES if c!='wind_direction_deg'] + LAGS + [
         'hour_sin','hour_cos','wind_direction_sin','wind_direction_cos','latitude','longitude','elevation_m']
     features = [c for c in candidatas if c in modelado]

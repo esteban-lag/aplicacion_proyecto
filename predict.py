@@ -1,32 +1,14 @@
 """
-Parte 4 - Inferencia y sistema de alertas (Jimena Suarez-Valdes)
-Proyecto Aruba - Gemelo Digital
+Parte 4 - Prediccion y alertas
+Proyecto Aruba (Meteoguess)
+Autora: Jimena Suarez-Valdes
 
-Implementa la prediccion y la clasificacion en estados operativos
-(RF-17 y RF-18, apartados 7.16 y 7.18 de la memoria):
+Carga modelo_aruba_energia.pkl, predice el viento a t+15 min y lo clasifica con los
+umbrales de config/config_umbrales.json (estable / advertencia / alerta).
 
-  1. Carga el pipeline entrenado modelo_aruba_energia.pkl (Parte 3, Carmen).
-  2. Recibe las variables de entrada de una o varias filas.
-  3. Predice la velocidad del viento a t+15 min (wind_speed_kmh_target_15).
-  4. Compara la prediccion con los umbrales de config_umbrales.json.
-  5. Devuelve, por cada fila, el valor previsto y el estado:
-        estable / advertencia / alerta.
-
-El modelo .pkl es un Pipeline completo (imputacion + escalado + one-hot + modelo),
-asi que aqui solo hay que pasarle un DataFrame con las columnas que selecciono la
-Parte 2 en variables_modelo.json; el propio pipeline hace el preprocesado.
-
-Las funciones cargar_modelo, cargar_umbrales, predecir y clasificar_estado estan
-pensadas para reutilizarse tal cual desde la interfaz Streamlit de la siguiente
-entrega.
-
-Ejecucion desde la raiz del repositorio:
-
-    # Prediccion sobre un CSV con las columnas de entrada del modelo:
-    python predict.py --entrada mis_lecturas.csv --salida predicciones_alertas.csv
-
-    # Demostracion rapida con unas filas del test (si existe):
-    python predict.py --demo
+Uso (desde la raiz del repositorio):
+    python src/predict.py --entrada mis_lecturas.csv --salida predicciones_alertas.csv
+    python src/predict.py --demo
 """
 
 from __future__ import annotations
@@ -41,9 +23,8 @@ import pandas as pd
 
 from modelado_Parte1 import TARGET_PRINCIPAL
 
-# Rutas por defecto (coinciden con las salidas del resto del equipo).
 MODELO_POR_DEFECTO = "resultados_parte3/modelo_aruba_energia.pkl"
-UMBRALES_POR_DEFECTO = "config_umbrales.json"
+UMBRALES_POR_DEFECTO = "config/config_umbrales.json"
 VARIABLES_POR_DEFECTO = "datos_analisis/variables_modelo.json"
 
 ESTADO_ESTABLE = "estable"
@@ -52,7 +33,6 @@ ESTADO_ALERTA = "alerta"
 
 
 def cargar_modelo(ruta: str | Path = MODELO_POR_DEFECTO):
-    """Carga el pipeline completo serializado con joblib en la Parte 3."""
     ruta = Path(ruta)
     if not ruta.exists():
         raise FileNotFoundError(
@@ -63,7 +43,6 @@ def cargar_modelo(ruta: str | Path = MODELO_POR_DEFECTO):
 
 
 def cargar_umbrales(ruta: str | Path = UMBRALES_POR_DEFECTO) -> dict[str, Any]:
-    """Lee la configuracion de umbrales (fichero externo al modelo)."""
     ruta = Path(ruta)
     if not ruta.exists():
         raise FileNotFoundError(
@@ -84,11 +63,7 @@ def cargar_umbrales(ruta: str | Path = UMBRALES_POR_DEFECTO) -> dict[str, Any]:
 
 
 def cargar_columnas_entrada(ruta: str | Path = VARIABLES_POR_DEFECTO) -> list[str]:
-    """
-    Lee de variables_modelo.json (Parte 2) las columnas que espera el modelo.
-    Es opcional: si no esta el fichero, se devuelve una lista vacia y se confia
-    en que la entrada ya traiga las columnas correctas.
-    """
+    """Columnas de entrada de variables_modelo.json (lista vacia si no existe)."""
     ruta = Path(ruta)
     if not ruta.exists():
         return []
@@ -99,13 +74,7 @@ def cargar_columnas_entrada(ruta: str | Path = VARIABLES_POR_DEFECTO) -> list[st
 
 
 def clasificar_estado(valor: float, config_umbrales: dict[str, Any]) -> str:
-    """
-    Traduce un valor de viento previsto (km/h) en un estado operativo.
-
-    Logica 'menor_es_peor': cuanto menor es el viento previsto, menor es la
-    generacion y mayor el riesgo, igual que la alerta "por debajo de 500 kW"
-    del enunciado. Por eso siempre se compara con "menor que".
-    """
+    """A menor viento previsto, mayor riesgo."""
     umbrales = config_umbrales["umbrales"]
     if valor < umbrales["umbral_alerta"]:
         return ESTADO_ALERTA
@@ -120,18 +89,7 @@ def predecir(
     config_umbrales: dict[str, Any],
     columnas_entrada: list[str] | None = None,
 ) -> pd.DataFrame:
-    """
-    Predice el viento a t+15 y clasifica el estado de una o varias filas.
-
-    - entrada: un DataFrame con una fila por instante/estacion, o un dict con una
-      sola fila. Debe contener las columnas de variables_modelo.json.
-    - modelo: pipeline cargado con cargar_modelo().
-    - config_umbrales: dict devuelto por cargar_umbrales().
-    - columnas_entrada: lista opcional de columnas a pasar al modelo; si se indica,
-      se comprueba que esten todas.
-
-    Devuelve un DataFrame con 'valor_predicho_kmh' y 'estado'.
-    """
+    """Predice el viento a t+15 y su estado. Acepta un DataFrame o un dict con una fila."""
     if isinstance(entrada, dict):
         datos = pd.DataFrame([entrada])
     else:
@@ -140,7 +98,6 @@ def predecir(
     if datos.empty:
         raise ValueError("La entrada no tiene ninguna fila que predecir.")
 
-    # Nunca se debe usar el propio target como entrada (fuga de informacion).
     if TARGET_PRINCIPAL in datos.columns and (not columnas_entrada or TARGET_PRINCIPAL not in columnas_entrada):
         datos = datos.drop(columns=[TARGET_PRINCIPAL])
 
@@ -157,8 +114,7 @@ def predecir(
     predicciones = modelo.predict(X)
 
     resultado = pd.DataFrame(index=datos.index)
-    # Se arrastran columnas identificativas si vienen en la entrada, para que la
-    # tabla de salida sea legible (util para la interfaz y los avisos).
+    # columnas identificativas para que la salida se entienda
     for columna in ("timestamp", "station_id", "station_name"):
         if columna in datos.columns:
             resultado[columna] = datos[columna].to_numpy()
@@ -171,7 +127,6 @@ def predecir(
 
 
 def _filas_de_demostracion() -> pd.DataFrame | None:
-    """Toma unas filas del test de la Parte 1, si existe, para la demo."""
     ruta_test = Path("datos_modelado/aruba_test_modelado.csv")
     if not ruta_test.exists():
         return None
